@@ -1,0 +1,21 @@
+{
+  "name": "ChaiPulse - Smart Stall Pre-Order & Ledger",
+  "short_name": "ChaiPulse",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#b45309",
+  "description": "Pre-order from nearby tea stalls with live stock visibility and automated shop ledger.",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='42' fill='%23b45309'/><text x='96' y='130' font-size='104' text-anchor='middle' fill='white'>☕</text></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='110' fill='%23b45309'/><text x='256' y='345' font-size='280' text-anchor='middle' fill='white'>☕</text></svg>",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}

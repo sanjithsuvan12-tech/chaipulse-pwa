@@ -1,0 +1,1027 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#b45309" />
+  <meta name="description" content="ChaiPulse - Smart Pre-Ordering, Live Stock & Automated Ledger for Local Tea Stalls" />
+  <title>ChaiPulse | Smart Stall Pre-Order & Ledger PWA</title>
+
+  <!-- PWA Manifest & Icons -->
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23b45309'/><text x='50' y='67' font-size='54' text-anchor='middle' fill='white'>☕</text></svg>" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet Maps CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Supabase JS v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #f8fafc;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #map {
+      height: 280px;
+      width: 100%;
+      z-index: 10;
+    }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .pulse-dot {
+      animation: pulse 1.8s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+  </style>
+</head>
+<body class="text-slate-800 pb-24">
+
+  <!-- Top App Bar -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-amber-700 text-white flex items-center justify-center font-extrabold text-lg shadow-sm">
+          ☕
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h1 class="font-extrabold text-slate-900 tracking-tight text-base leading-none">ChaiPulse</h1>
+            <span id="dbBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">DEMO MODE</span>
+          </div>
+          <p class="text-[11px] text-slate-500 font-medium mt-0.5" id="headerSubtitle">Live Stock • Timed Pickup • Zero Wait</p>
+        </div>
+      </div>
+
+      <!-- Role Switcher (Customer vs Nearby Shop Receiver) -->
+      <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+        <button onclick="switchRole('customer')" id="btnRoleCustomer"
+          class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition bg-white text-amber-800 shadow-sm">
+          Customer
+        </button>
+        <button onclick="switchRole('shop')" id="btnRoleShop"
+          class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 flex items-center gap-1">
+          Shop View
+          <span id="shopOrderBadge" class="hidden bg-emerald-600 text-white text-[10px] px-1.5 rounded-full">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Install PWA Banner (Shown when installable) -->
+  <div id="installBanner" class="hidden max-w-3xl mx-auto px-4 pt-3">
+    <div class="bg-amber-900 text-white rounded-2xl p-3 flex items-center justify-between shadow-md">
+      <div class="flex items-center gap-2.5">
+        <i data-lucide="smartphone" class="w-5 h-5 text-amber-300 shrink-0"></i>
+        <div class="text-xs">
+          <p class="font-bold">Install ChaiPulse App</p>
+          <p class="text-amber-200 text-[11px]">Add to home screen for instant pre-orders</p>
+        </div>
+      </div>
+      <button id="btnInstallPWA" class="bg-amber-400 text-amber-950 font-extrabold text-xs px-3 py-1.5 rounded-lg">
+        Install
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== CUSTOMER VIEW ==================== -->
+  <main id="customerView" class="max-w-3xl mx-auto px-4 pt-4 space-y-5">
+
+    <!-- Sub-Navigation Pills -->
+    <div class="flex gap-2 overflow-x-auto hide-scrollbar">
+      <button onclick="setCustomerTab('explore')" id="tabExplore"
+        class="c-tab px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-700 text-white flex items-center gap-1.5 shrink-0">
+        <i data-lucide="map-pin" class="w-3.5 h-3.5"></i> Nearby Stalls & Map
+      </button>
+      <button onclick="setCustomerTab('orders')" id="tabOrders"
+        class="c-tab px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 flex items-center gap-1.5 shrink-0">
+        <i data-lucide="receipt" class="w-3.5 h-3.5"></i> Sent Orders (<span id="customerOrderCount">0</span>)
+      </button>
+      <button onclick="setCustomerTab('subscriptions')" id="tabSubs"
+        class="c-tab px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 flex items-center gap-1.5 shrink-0">
+        <i data-lucide="repeat" class="w-3.5 h-3.5"></i> Tea Passes & Office Plans
+      </button>
+    </div>
+
+    <!-- TAB 1: MAP + STALLS + MENU -->
+    <div id="sectionExplore" class="space-y-4">
+      <!-- Live Map Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+        <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 pulse-dot"></span>
+            <span class="text-xs font-bold text-slate-700" id="locationLabel">Chennai • Live Stall Radar</span>
+          </div>
+          <button onclick="locateUser()" class="text-xs font-bold text-amber-700 hover:underline flex items-center gap-1">
+            <i data-lucide="navigation" class="w-3.5 h-3.5"></i> Use My GPS
+          </button>
+        </div>
+        <div id="map"></div>
+      </div>
+
+      <!-- Horizontal Stall Selector -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-extrabold text-slate-800">Select a Nearby Stall</h2>
+          <span class="text-[11px] text-slate-500 font-medium">Tap marker or card</span>
+        </div>
+        <div id="stallCardsContainer" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+      </div>
+
+      <!-- Selected Stall Live Menu -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div>
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+              Live Stock Synced
+            </span>
+            <h3 id="selectedStallTitle" class="text-base font-extrabold text-slate-900 mt-1">Loading stall...</h3>
+            <p id="selectedStallMeta" class="text-xs text-slate-500"></p>
+          </div>
+          <div class="text-right">
+            <span class="text-[11px] font-semibold text-slate-500 block">Prep Time</span>
+            <span id="selectedStallPrep" class="text-sm font-extrabold text-amber-700">~5 mins</span>
+          </div>
+        </div>
+
+        <div id="menuItemsContainer" class="divide-y divide-slate-100 mt-2"></div>
+      </div>
+    </div>
+
+    <!-- TAB 2: SENT ORDERS (Confirmed by Shop) -->
+    <div id="sectionOrders" class="hidden space-y-3">
+      <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
+        <i data-lucide="info" class="w-4 h-4 text-amber-700 shrink-0 mt-0.5"></i>
+        <div>
+          <p class="font-bold">Live Shop Reception Connected</p>
+          <p class="mt-0.5 text-amber-800">Orders placed here are transmitted straight to the nearby shop's live dashboard. Switch to <b>Shop View</b> at the top right to see the stall receive & accept your order.</p>
+        </div>
+      </div>
+      <div id="customerOrdersList" class="space-y-3"></div>
+    </div>
+
+    <!-- TAB 3: SUBSCRIPTIONS (Commercial & Individual) -->
+    <div id="sectionSubs" class="hidden space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded uppercase">Individual Pass</span>
+          <h3 class="text-base font-extrabold mt-2">Daily Commuter Chai Pass</h3>
+          <p class="text-2xl font-extrabold text-slate-900 mt-1">₹299 <span class="text-xs font-normal text-slate-500">/ month</span></p>
+          <ul class="text-xs text-slate-600 space-y-1.5 mt-3">
+            <li>✓ 25 Ginger/Masala Teas at any partner stall</li>
+            <li>✓ Zero convenience fee on timed pre-orders</li>
+            <li>✓ One-tap morning auto-schedule</li>
+          </ul>
+          <button onclick="activateSubscription('Daily Commuter Chai Pass', 299)"
+            class="mt-4 w-full py-2.5 rounded-xl bg-amber-700 text-white font-bold text-xs hover:bg-amber-800">
+            Activate Individual Pass
+          </button>
+        </div>
+
+        <div class="bg-white rounded-2xl border-2 border-emerald-600 p-4 shadow-sm">
+          <span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded uppercase">Commercial / Office</span>
+          <h3 class="text-base font-extrabold mt-2">Team & Startup Flask Plan</h3>
+          <p class="text-2xl font-extrabold text-slate-900 mt-1">₹1,499 <span class="text-xs font-normal text-slate-500">/ month</span></p>
+          <ul class="text-xs text-slate-600 space-y-1.5 mt-3">
+            <li>✓ Daily 10 AM & 4 PM tea flask + snacks</li>
+            <li>✓ Priority multi-order en-route batch delivery</li>
+            <li>✓ Monthly GST invoice & office expense log</li>
+          </ul>
+          <button onclick="activateSubscription('Team & Startup Flask Plan', 1499)"
+            class="mt-4 w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-xs hover:bg-emerald-800">
+            Activate Office Plan
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== SHOP OWNER VIEW (NEARBY SHOP RECEIVER) ==================== -->
+  <main id="shopView" class="hidden max-w-3xl mx-auto px-4 pt-4 space-y-4">
+    <!-- Shop Selector Header -->
+    <div class="bg-slate-900 text-white rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">● Live Vendor Terminal</span>
+        <h2 class="text-base font-extrabold mt-0.5" id="shopTerminalTitle">Kovai Dum Tea & Snacks</h2>
+        <p class="text-xs text-slate-400">Receives customer pre-orders, updates live stock & logs P&L automatically</p>
+      </div>
+      <select id="shopTerminalSelect" onchange="changeActiveShopTerminal(this.value)"
+        class="bg-slate-800 border border-slate-700 text-xs font-bold rounded-xl px-3 py-2 text-white">
+      </select>
+    </div>
+
+    <!-- Automated Daily P&L & Demand Forecast Strip -->
+    <div class="grid grid-cols-3 gap-2.5">
+      <div class="bg-white p-3 rounded-2xl border border-slate-200">
+        <span class="text-[11px] font-semibold text-slate-500">Today's Revenue</span>
+        <p id="statRevenue" class="text-lg font-extrabold text-slate-900 mt-0.5">₹0</p>
+      </div>
+      <div class="bg-white p-3 rounded-2xl border border-slate-200">
+        <span class="text-[11px] font-semibold text-slate-500">Net Profit (Auto)</span>
+        <p id="statProfit" class="text-lg font-extrabold text-emerald-600 mt-0.5">₹0</p>
+      </div>
+      <div class="bg-white p-3 rounded-2xl border border-slate-200">
+        <span class="text-[11px] font-semibold text-slate-500">Orders Received</span>
+        <p id="statCount" class="text-lg font-extrabold text-amber-700 mt-0.5">0</p>
+      </div>
+    </div>
+
+    <!-- AI Demand Forecast Suggestion Box -->
+    <div class="bg-indigo-50 border border-indigo-200 rounded-2xl p-3.5 flex items-start gap-2.5">
+      <i data-lucide="trending-up" class="w-4 h-4 text-indigo-700 shrink-0 mt-0.5"></i>
+      <div class="text-xs">
+        <p class="font-extrabold text-indigo-950">Order-Based Demand Forecast (Next 2 Hours)</p>
+        <p id="demandForecastText" class="text-indigo-800 mt-0.5">
+          Pre-order velocity indicates +35% surge for Ginger Chai & Samosas around 4:30 PM. Keep 4L milk & 30 samosas prepped.
+        </p>
+      </div>
+    </div>
+
+    <!-- Incoming Orders Received by Shop -->
+    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-sm font-extrabold text-slate-900">Incoming Orders Queue</h3>
+        <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Real-time Sync</span>
+      </div>
+      <div id="shopIncomingOrders" class="space-y-3"></div>
+    </div>
+
+    <!-- Live Stock Toggle Manager -->
+    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+      <h3 class="text-sm font-extrabold text-slate-900 mb-2">Live Stock Control (Updates Customer App Instantly)</h3>
+      <div id="shopStockManager" class="divide-y divide-slate-100"></div>
+    </div>
+  </main>
+
+  <!-- Floating Cart Bar -->
+  <div id="floatingCartBar" class="hidden fixed bottom-4 inset-x-4 max-w-3xl mx-auto z-30">
+    <button onclick="openCheckoutModal()"
+      class="w-full bg-amber-700 hover:bg-amber-800 text-white rounded-2xl p-3.5 shadow-xl flex items-center justify-between transition">
+      <div class="flex items-center gap-2.5">
+        <span id="cartBadgeCount" class="bg-amber-900 text-amber-200 font-extrabold text-xs px-2.5 py-1 rounded-lg">0 items</span>
+        <span class="text-xs font-bold" id="cartStallName">Stall</span>
+      </div>
+      <div class="flex items-center gap-1.5 font-extrabold text-sm">
+        <span id="cartTotalPrice">₹0</span>
+        <span>• Schedule & Send Order →</span>
+      </div>
+    </button>
+  </div>
+
+  <!-- Customization & Checkout Drawer Modal -->
+  <div id="checkoutModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900">Customize & Send to Shop</h3>
+          <p id="modalStallSubtitle" class="text-xs text-slate-500"></p>
+        </div>
+        <button onclick="closeCheckoutModal()" class="p-1.5 rounded-lg bg-slate-100 text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Cart Items with Last-Minute Customization -->
+      <div id="modalCartItems" class="space-y-2.5"></div>
+
+      <!-- Last-Minute Preparation Note -->
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">Last-Minute Customization Note</label>
+        <input id="customNoteInput" type="text" placeholder="e.g., Less sugar, extra ginger, pack separately..."
+          class="w-full text-xs border border-slate-200 rounded-xl px-3 py-2.5 focus:outline-none focus:border-amber-600" />
+      </div>
+
+      <!-- Fulfillment Mode: Timed Pickup vs Multi-Order En-Route Delivery -->
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1.5">Fulfillment Option</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="selectFulfillment('Pickup')" id="optPickup"
+            class="p-2.5 rounded-xl border-2 border-amber-700 bg-amber-50 text-left">
+            <p class="text-xs font-extrabold text-amber-900">Timed Self-Pickup</p>
+            <p class="text-[10px] text-amber-700">₹0 fee • Ready on arrival</p>
+          </button>
+          <button type="button" onclick="selectFulfillment('En-Route Batch Delivery')" id="optDelivery"
+            class="p-2.5 rounded-xl border border-slate-200 bg-white text-left">
+            <p class="text-xs font-extrabold text-slate-800">Multi-Order En-Route</p>
+            <p class="text-[10px] text-slate-500">₹8 pooled rider along route</p>
+          </button>
+        </div>
+      </div>
+
+      <!-- Pickup / Arrival Time Slot -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Scheduled Time</label>
+          <select id="pickupTimeSelect" class="w-full text-xs font-semibold border border-slate-200 rounded-xl px-3 py-2.5">
+            <option value="In 10 mins (Express)">In 10 mins (Express)</option>
+            <option value="In 20 mins">In 20 mins</option>
+            <option value="4:30 PM Evening Break">4:30 PM Evening Break</option>
+            <option value="5:15 PM Commute Pickup">5:15 PM Commute Pickup</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Your Name / Tag</label>
+          <input id="customerNameInput" type="text" value="Sanjith"
+            class="w-full text-xs font-semibold border border-slate-200 rounded-xl px-3 py-2.5" />
+        </div>
+      </div>
+
+      <!-- Bill Breakdown -->
+      <div class="bg-slate-50 rounded-2xl p-3 text-xs space-y-1">
+        <div class="flex justify-between text-slate-600">
+          <span>Item Total</span>
+          <span id="billItemTotal">₹0</span>
+        </div>
+        <div class="flex justify-between text-slate-600">
+          <span>Platform / En-Route Fee</span>
+          <span id="billFee">₹0</span>
+        </div>
+        <div class="flex justify-between font-extrabold text-slate-900 text-sm pt-1 border-t border-slate-200">
+          <span>Total Payable at Pickup / UPI</span>
+          <span id="billGrandTotal">₹0</span>
+        </div>
+      </div>
+
+      <!-- Submit Order to Nearby Shop -->
+      <button onclick="submitOrderToShop()" id="btnSubmitOrder"
+        class="w-full py-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-sm shadow-md flex items-center justify-center gap-2">
+        <i data-lucide="send" class="w-4 h-4"></i>
+        Send Order to Nearby Shop
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg"></div>
+
+  <script>
+    // =========================================================================
+    // 1. SUPABASE CONFIGURATION (Replace with your Supabase Project Credentials)
+    // =========================================================================
+    const SUPABASE_URL = 'https://mfhdzrjqnketorryvkzp.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_FDSbo_P0IKqvUoT5H1_WcQ_SUhdvCQB';
+
+    const isSupabaseConfigured =
+      SUPABASE_URL.startsWith('https://') && SUPABASE_ANON_KEY.length > 20;
+
+    const sb = isSupabaseConfigured
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
+
+    if (isSupabaseConfigured) {
+      const badge = document.getElementById('dbBadge');
+      badge.textContent = 'SUPABASE LIVE';
+      badge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800';
+    }
+
+    // =========================================================================
+    // 2. FALLBACK SEED DATA (Used automatically if Supabase keys aren't set yet)
+    // =========================================================================
+    const FALLBACK_STALLS = [
+      { id: '11111111-1111-1111-1111-111111111111', name: 'Kovai Dum Tea & Snacks', area: 'Guindy / Anna Univ Gate', lat: 13.0102, lng: 80.2357, rating: 4.9, prep_mins: 4, distance: '0.4 km' },
+      { id: '22222222-2222-2222-2222-222222222222', name: 'Madras Filter & Ginger Chai', area: 'Tharamani IT Park Road', lat: 12.9866, lng: 80.2432, rating: 4.7, prep_mins: 6, distance: '1.1 km' },
+      { id: '33333333-3333-3333-3333-333333333333', name: 'Nellai Karupatti Kaapi Stall', area: 'Adyar Signal', lat: 13.0067, lng: 80.2565, rating: 4.8, prep_mins: 5, distance: '1.8 km' }
+    ];
+
+    const FALLBACK_MENU = [
+      { id: 'm1', stall_id: '11111111-1111-1111-1111-111111111111', name: 'Signature Ginger Dum Chai', category: 'Hot Beverages', price: 15, cost_price: 6, stock_qty: 85, in_stock: true },
+      { id: 'm2', stall_id: '11111111-1111-1111-1111-111111111111', name: 'Elachi Cardamom Tea', category: 'Hot Beverages', price: 18, cost_price: 7, stock_qty: 60, in_stock: true },
+      { id: 'm3', stall_id: '11111111-1111-1111-1111-111111111111', name: 'Crispy Onion Samosa (2 pcs)', category: 'Snacks', price: 25, cost_price: 11, stock_qty: 40, in_stock: true },
+      { id: 'm4', stall_id: '11111111-1111-1111-1111-111111111111', name: 'Maska Bun', category: 'Snacks', price: 30, cost_price: 14, stock_qty: 22, in_stock: true },
+      { id: 'm5', stall_id: '22222222-2222-2222-2222-222222222222', name: 'Kumbakonam Filter Coffee', category: 'Hot Beverages', price: 20, cost_price: 8, stock_qty: 70, in_stock: true },
+      { id: 'm6', stall_id: '22222222-2222-2222-2222-222222222222', name: 'Masala Chai Flask (Serves 4)', category: 'Commercial Pack', price: 65, cost_price: 25, stock_qty: 18, in_stock: true },
+      { id: 'm7', stall_id: '22222222-2222-2222-2222-222222222222', name: 'Ulundu Vadai (2 pcs)', category: 'Snacks', price: 24, cost_price: 10, stock_qty: 35, in_stock: true },
+      { id: 'm8', stall_id: '33333333-3333-3333-3333-333333333333', name: 'Karupatti Palm Jaggery Coffee', category: 'Hot Beverages', price: 25, cost_price: 10, stock_qty: 50, in_stock: true },
+      { id: 'm9', stall_id: '33333333-3333-3333-3333-333333333333', name: 'Pazham Pori (Banana Fritter)', category: 'Snacks', price: 20, cost_price: 9, stock_qty: 30, in_stock: true }
+    ];
+
+    // =========================================================================
+    // 3. APP STATE
+    // =========================================================================
+    let stalls = [];
+    let menuItems = [];
+    let orders = [];
+    let selectedStallId = null;
+    let activeShopTerminalId = null;
+    let cart = []; // [{ item, qty, spiceOrSugar }]
+    let fulfillmentType = 'Pickup';
+    let map = null;
+    let markersLayer = null;
+
+    // =========================================================================
+    // 4. INITIALIZATION & DATA SYNC
+    // =========================================================================
+    async function initApp() {
+      lucide.createIcons();
+      initMap();
+      await loadInitialData();
+      setupRealtimeSubscription();
+      registerServiceWorker();
+    }
+
+    async function loadInitialData() {
+      if (sb) {
+        const [stallsRes, menuRes, ordersRes] = await Promise.all([
+          sb.from('stalls').select('*'),
+          sb.from('menu_items').select('*'),
+          sb.from('orders').select('*').order('created_at', { ascending: false })
+        ]);
+        stalls = stallsRes.data?.length ? stallsRes.data : FALLBACK_STALLS;
+        menuItems = menuRes.data?.length ? menuRes.data : FALLBACK_MENU;
+        orders = ordersRes.data || [];
+      } else {
+        stalls = FALLBACK_STALLS;
+        menuItems = JSON.parse(localStorage.getItem('cp_menu')) || FALLBACK_MENU;
+        orders = JSON.parse(localStorage.getItem('cp_orders')) || [];
+      }
+
+      selectedStallId = stalls[0].id;
+      activeShopTerminalId = stalls[0].id;
+
+      populateShopTerminalSelect();
+      renderMapMarkers();
+      renderStallCards();
+      renderMenu();
+      renderOrdersUI();
+      renderShopStockManager();
+    }
+
+    function setupRealtimeSubscription() {
+      if (!sb) return;
+      sb.channel('chaipulse-live')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, async () => {
+          const { data } = await sb.from('orders').select('*').order('created_at', { ascending: false });
+          if (data) {
+            orders = data;
+            renderOrdersUI();
+          }
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'menu_items' }, async () => {
+          const { data } = await sb.from('menu_items').select('*');
+          if (data) {
+            menuItems = data;
+            renderMenu();
+            renderShopStockManager();
+          }
+        })
+        .subscribe();
+    }
+
+    // =========================================================================
+    // 5. LEAFLET INTERACTIVE MAP
+    // =========================================================================
+    function initMap() {
+      map = L.map('map', { zoomControl: false }).setView([13.0012, 80.2445], 13);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO'
+      }).addTo(map);
+      markersLayer = L.layerGroup().addTo(map);
+    }
+
+    function renderMapMarkers() {
+      markersLayer.clearLayers();
+      stalls.forEach(stall => {
+        const isSelected = stall.id === selectedStallId;
+        const icon = L.divIcon({
+          className: 'custom-stall-pin',
+          html: `<div style="background:${isSelected ? '#b45309' : '#0f172a'};color:#fff;padding:5px 10px;border-radius:999px;font-weight:800;font-size:11px;white-space:nowrap;border:2px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,0.25);">
+                  ☕ ${stall.name.split(' ')[0]}
+                 </div>`
+        });
+
+        const marker = L.marker([stall.lat, stall.lng], { icon }).addTo(markersLayer);
+        marker.bindPopup(`<b>${stall.name}</b><br><span style="font-size:11px">${stall.area} • Prep ~${stall.prep_mins}m</span>`);
+        marker.on('click', () => selectStall(stall.id));
+      });
+    }
+
+    function locateUser() {
+      if (!navigator.geolocation) {
+        showToast('Geolocation not supported on this browser');
+        return;
+      }
+      showToast('Locating nearby stalls...');
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          const { latitude, longitude } = pos.coords;
+          map.flyTo([latitude, longitude], 14);
+          L.circleMarker([latitude, longitude], {
+            radius: 7, fillColor: '#2563eb', color: '#fff', weight: 2, fillOpacity: 1
+          }).addTo(markersLayer).bindPopup('You are here');
+          document.getElementById('locationLabel').textContent = 'GPS Locked • Showing Nearest Stalls';
+        },
+        () => showToast('Location permission denied — showing Chennai stalls')
+      );
+    }
+
+    // =========================================================================
+    // 6. STALLS, MENU & CART FLOW
+    // =========================================================================
+    function selectStall(stallId) {
+      if (cart.length > 0 && selectedStallId !== stallId) {
+        cart = [];
+        updateCartBar();
+        showToast('Cart cleared for new stall');
+      }
+      selectedStallId = stallId;
+      const stall = stalls.find(s => s.id === stallId);
+      if (stall && map) {
+        map.flyTo([stall.lat, stall.lng], 15);
+      }
+      renderMapMarkers();
+      renderStallCards();
+      renderMenu();
+    }
+
+    function renderStallCards() {
+      const container = document.getElementById('stallCardsContainer');
+      container.innerHTML = stalls.map(stall => {
+        const active = stall.id === selectedStallId;
+        return `
+          <button onclick="selectStall('${stall.id}')"
+            class="text-left p-3 rounded-2xl border transition ${active ? 'border-amber-700 bg-amber-50/70 shadow-xs' : 'border-slate-200 bg-white hover:border-amber-300'}">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-extrabold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">★ ${stall.rating}</span>
+              <span class="text-[11px] font-bold text-slate-500">${stall.distance || '0.6 km'}</span>
+            </div>
+            <p class="font-extrabold text-xs text-slate-900 mt-1.5 truncate">${stall.name}</p>
+            <p class="text-[11px] text-slate-500 truncate">${stall.area}</p>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderMenu() {
+      const stall = stalls.find(s => s.id === selectedStallId);
+      if (!stall) return;
+
+      document.getElementById('selectedStallTitle').textContent = stall.name;
+      document.getElementById('selectedStallMeta').textContent = `${stall.area} • Open Now`;
+      document.getElementById('selectedStallPrep').textContent = `~${stall.prep_mins} mins`;
+
+      const items = menuItems.filter(m => m.stall_id === selectedStallId);
+      const container = document.getElementById('menuItemsContainer');
+
+      container.innerHTML = items.map(item => {
+        const inCart = cart.find(c => c.item.id === item.id);
+        const qty = inCart ? inCart.qty : 0;
+
+        return `
+          <div class="py-3 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-extrabold text-slate-900">${item.name}</span>
+                ${item.in_stock
+                  ? `<span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">${item.stock_qty} left</span>`
+                  : `<span class="text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded">Sold Out</span>`
+                }
+              </div>
+              <p class="text-[11px] text-slate-500 mt-0.5">${item.category}</p>
+              <p class="text-sm font-extrabold text-slate-900 mt-1">₹${item.price}</p>
+            </div>
+
+            <div>
+              ${!item.in_stock ? `
+                <button disabled class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-400 text-xs font-bold cursor-not-allowed">
+                  Unavailable
+                </button>
+              ` : qty === 0 ? `
+                <button onclick="updateCart('${item.id}', 1)"
+                  class="px-4 py-1.5 rounded-xl border border-amber-700 text-amber-800 hover:bg-amber-700 hover:text-white text-xs font-extrabold transition">
+                  + Add
+                </button>
+              ` : `
+                <div class="flex items-center gap-2 bg-amber-700 text-white rounded-xl px-2 py-1">
+                  <button onclick="updateCart('${item.id}', -1)" class="w-5 h-5 font-extrabold">−</button>
+                  <span class="text-xs font-extrabold min-w-[14px] text-center">${qty}</span>
+                  <button onclick="updateCart('${item.id}', 1)" class="w-5 h-5 font-extrabold">+</button>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updateCart(itemId, delta) {
+      const item = menuItems.find(m => m.id === itemId);
+      if (!item) return;
+
+      const idx = cart.findIndex(c => c.item.id === itemId);
+      if (idx === -1 && delta > 0) {
+        cart.push({ item, qty: 1, custom: 'Standard Sugar' });
+      } else if (idx > -1) {
+        cart[idx].qty += delta;
+        if (cart[idx].qty <= 0) cart.splice(idx, 1);
+      }
+
+      renderMenu();
+      updateCartBar();
+    }
+
+    function updateCartBar() {
+      const bar = document.getElementById('floatingCartBar');
+      if (cart.length === 0) {
+        bar.classList.add('hidden');
+        return;
+      }
+      const stall = stalls.find(s => s.id === selectedStallId);
+      const totalQty = cart.reduce((sum, c) => sum + c.qty, 0);
+      const totalPrice = cart.reduce((sum, c) => sum + c.item.price * c.qty, 0);
+
+      document.getElementById('cartBadgeCount').textContent = `${totalQty} item${totalQty > 1 ? 's' : ''}`;
+      document.getElementById('cartStallName').textContent = stall?.name || '';
+      document.getElementById('cartTotalPrice').textContent = `₹${totalPrice}`;
+      bar.classList.remove('hidden');
+    }
+
+    // =========================================================================
+    // 7. CHECKOUT & SENDING ORDER TO NEARBY SHOP
+    // =========================================================================
+    function openCheckoutModal() {
+      const stall = stalls.find(s => s.id === selectedStallId);
+      document.getElementById('modalStallSubtitle').textContent = `Sending directly to ${stall.name} (${stall.area})`;
+      renderModalCartItems();
+      recalculateBill();
+      document.getElementById('checkoutModal').classList.remove('hidden');
+    }
+
+    function closeCheckoutModal() {
+      document.getElementById('checkoutModal').classList.add('hidden');
+    }
+
+    function renderModalCartItems() {
+      const container = document.getElementById('modalCartItems');
+      container.innerHTML = cart.map((entry, index) => `
+        <div class="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200/70">
+          <div>
+            <p class="text-xs font-extrabold text-slate-900">${entry.item.name} × ${entry.qty}</p>
+            <select onchange="cart[${index}].custom = this.value"
+              class="mt-1 text-[11px] bg-white border border-slate-200 rounded-lg px-2 py-0.5 font-medium text-slate-600">
+              <option value="Regular Sugar">Regular Sugar</option>
+              <option value="Less Sugar">Less Sugar</option>
+              <option value="No Sugar">No Sugar</option>
+              <option value="Extra Ginger / Spicy">Extra Ginger / Spicy</option>
+            </select>
+          </div>
+          <span class="text-xs font-extrabold text-slate-900">₹${entry.item.price * entry.qty}</span>
+        </div>
+      `).join('');
+    }
+
+    function selectFulfillment(type) {
+      fulfillmentType = type;
+      const pBtn = document.getElementById('optPickup');
+      const dBtn = document.getElementById('optDelivery');
+      if (type === 'Pickup') {
+        pBtn.className = 'p-2.5 rounded-xl border-2 border-amber-700 bg-amber-50 text-left';
+        dBtn.className = 'p-2.5 rounded-xl border border-slate-200 bg-white text-left';
+      } else {
+        dBtn.className = 'p-2.5 rounded-xl border-2 border-amber-700 bg-amber-50 text-left';
+        pBtn.className = 'p-2.5 rounded-xl border border-slate-200 bg-white text-left';
+      }
+      recalculateBill();
+    }
+
+    function recalculateBill() {
+      const itemTotal = cart.reduce((sum, c) => sum + c.item.price * c.qty, 0);
+      const fee = fulfillmentType === 'Pickup' ? 0 : 8;
+      document.getElementById('billItemTotal').textContent = `₹${itemTotal}`;
+      document.getElementById('billFee').textContent = fee === 0 ? '₹0 (Free Pickup)' : `₹${fee}`;
+      document.getElementById('billGrandTotal').textContent = `₹${itemTotal + fee}`;
+    }
+
+    async function submitOrderToShop() {
+      if (cart.length === 0) return;
+
+      const btn = document.getElementById('btnSubmitOrder');
+      btn.disabled = true;
+      btn.textContent = 'Transmitting to Shop...';
+
+      const stall = stalls.find(s => s.id === selectedStallId);
+      const note = document.getElementById('customNoteInput').value.trim();
+      const scheduledTime = document.getElementById('pickupTimeSelect').value;
+      const customerName = document.getElementById('customerNameInput').value.trim() || 'App User';
+
+      const itemTotal = cart.reduce((sum, c) => sum + c.item.price * c.qty, 0);
+      const totalCost = cart.reduce((sum, c) => sum + c.item.cost_price * c.qty, 0);
+      const fee = fulfillmentType === 'Pickup' ? 0 : 8;
+
+      const orderPayload = {
+        order_code: 'CP-' + Math.floor(1000 + Math.random() * 9000),
+        stall_id: stall.id,
+        stall_name: stall.name,
+        customer_name: customerName,
+        items: cart.map(c => ({
+          name: c.item.name,
+          qty: c.qty,
+          price: c.item.price,
+          custom: c.custom
+        })).concat(note ? [{ name: 'Note: ' + note, qty: 1, price: 0, custom: '' }] : []),
+        total_amount: itemTotal + fee,
+        total_profit: itemTotal - totalCost,
+        fulfillment_type: fulfillmentType,
+        scheduled_time: scheduledTime,
+        status: 'RECEIVED_BY_SHOP'
+      };
+
+      if (sb) {
+        const { data, error } = await sb.from('orders').insert([orderPayload]).select();
+        if (error) {
+          showToast('Supabase Error: ' + error.message);
+          btn.disabled = false;
+          btn.textContent = 'Send Order to Nearby Shop';
+          return;
+        }
+        if (data) orders.unshift(data[0]);
+      } else {
+        orderPayload.id = 'ord-' + Date.now();
+        orderPayload.created_at = new Date().toISOString();
+        orders.unshift(orderPayload);
+        localStorage.setItem('cp_orders', JSON.stringify(orders));
+      }
+
+      // Reset cart & switch to Sent Orders tab
+      cart = [];
+      updateCartBar();
+      renderMenu();
+      closeCheckoutModal();
+      renderOrdersUI();
+
+      // Switch Shop Terminal automatically to the receiving stall so demoing is effortless
+      activeShopTerminalId = stall.id;
+      document.getElementById('shopTerminalSelect').value = stall.id;
+      document.getElementById('shopTerminalTitle').textContent = stall.name;
+      renderOrdersUI();
+      renderShopStockManager();
+
+      btn.disabled = false;
+      btn.innerHTML = `<i data-lucide="send" class="w-4 h-4"></i> Send Order to Nearby Shop`;
+      lucide.createIcons();
+
+      setCustomerTab('orders');
+      showToast(`Order ${orderPayload.order_code} received by ${stall.name}!`);
+    }
+
+    function activateSubscription(planName, price) {
+      showToast(`${planName} (₹${price}/mo) added to your account!`);
+    }
+
+    // =========================================================================
+    // 8. ORDER DISPLAY (CUSTOMER SENT LOG & SHOP RECEIVER DASHBOARD)
+    // =========================================================================
+    function renderOrdersUI() {
+      // Update badges
+      document.getElementById('customerOrderCount').textContent = orders.length;
+      const shopOrders = orders.filter(o => o.stall_id === activeShopTerminalId);
+      const badge = document.getElementById('shopOrderBadge');
+      if (shopOrders.length > 0) {
+        badge.textContent = shopOrders.length;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+
+      // Customer Orders List
+      const cList = document.getElementById('customerOrdersList');
+      if (orders.length === 0) {
+        cList.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">No orders sent yet. Pick a nearby stall on the map to pre-order!</div>`;
+      } else {
+        cList.innerHTML = orders.map(o => `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-amber-800">${o.order_code} • ${o.stall_name}</span>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${statusBadgeClass(o.status)}">
+                ${formatStatusLabel(o.status)}
+              </span>
+            </div>
+            <p class="text-xs text-slate-700 font-medium">
+              ${o.items.map(i => `${i.name}${i.qty > 1 ? ' ×' + i.qty : ''} ${i.custom ? '(' + i.custom + ')' : ''}`).join(', ')}
+            </p>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+              <span>🕒 ${o.scheduled_time} • ${o.fulfillment_type}</span>
+              <span class="font-extrabold text-slate-900">₹${o.total_amount}</span>
+            </div>
+            ${o.status === 'RECEIVED_BY_SHOP' ? `
+              <div class="pt-1">
+                <button onclick="updateOrderStatus('${o.id}', 'CANCELLED')" class="text-[11px] font-bold text-rose-600 hover:underline">
+                  Cancel Pre-Order
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        `).join('');
+      }
+
+      // Shop Owner Stats & Incoming Queue
+      const activeOrders = shopOrders.filter(o => o.status !== 'CANCELLED');
+      const totalRev = activeOrders.reduce((s, o) => s + Number(o.total_amount), 0);
+      const totalProf = activeOrders.reduce((s, o) => s + Number(o.total_profit), 0);
+
+      document.getElementById('statRevenue').textContent = `₹${totalRev}`;
+      document.getElementById('statProfit').textContent = `₹${totalProf}`;
+      document.getElementById('statCount').textContent = activeOrders.length;
+
+      const sList = document.getElementById('shopIncomingOrders');
+      if (shopOrders.length === 0) {
+        sList.innerHTML = `<p class="text-xs text-slate-500 py-4 text-center">No incoming orders for this stall yet. Switch to Customer view and place an order!</p>`;
+      } else {
+        sList.innerHTML = shopOrders.map(o => `
+          <div class="p-3.5 rounded-2xl border ${o.status === 'RECEIVED_BY_SHOP' ? 'border-emerald-400 bg-emerald-50/40' : 'border-slate-200 bg-slate-50'} space-y-2">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-xs font-extrabold text-slate-900">${o.order_code} • ${o.customer_name}</span>
+                <span class="ml-2 text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded">${o.scheduled_time}</span>
+              </div>
+              <span class="text-xs font-extrabold text-emerald-700">+₹${o.total_profit} profit</span>
+            </div>
+            <p class="text-xs font-semibold text-slate-700">
+              ${o.items.map(i => `${i.name} ×${i.qty} ${i.custom ? '[' + i.custom + ']' : ''}`).join(' • ')}
+            </p>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-200/70">
+              <span class="text-[11px] font-bold text-slate-600">${o.fulfillment_type} • Bill: ₹${o.total_amount}</span>
+              <div class="flex gap-1.5">
+                ${o.status === 'RECEIVED_BY_SHOP' ? `
+                  <button onclick="updateOrderStatus('${o.id}', 'ACCEPTED_PREPARING')"
+                    class="px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-bold">
+                    Accept & Prep
+                  </button>
+                  <button onclick="updateOrderStatus('${o.id}', 'CANCELLED')"
+                    class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold">
+                    Decline
+                  </button>
+                ` : `
+                  <span class="text-[11px] font-extrabold px-2.5 py-1 rounded-lg ${statusBadgeClass(o.status)}">
+                    ${formatStatusLabel(o.status)}
+                  </span>
+                `}
+              </div>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    async function updateOrderStatus(orderId, newStatus) {
+      if (sb) {
+        await sb.from('orders').update({ status: newStatus }).eq('id', orderId);
+      }
+      const target = orders.find(o => o.id === orderId);
+      if (target) target.status = newStatus;
+      if (!sb) localStorage.setItem('cp_orders', JSON.stringify(orders));
+      renderOrdersUI();
+      showToast(`Order marked: ${formatStatusLabel(newStatus)}`);
+    }
+
+    function statusBadgeClass(status) {
+      if (status === 'RECEIVED_BY_SHOP') return 'bg-emerald-100 text-emerald-800';
+      if (status === 'ACCEPTED_PREPARING') return 'bg-amber-100 text-amber-800';
+      if (status === 'CANCELLED') return 'bg-rose-100 text-rose-800';
+      return 'bg-slate-100 text-slate-700';
+    }
+
+    function formatStatusLabel(status) {
+      if (status === 'RECEIVED_BY_SHOP') return '✓ Received by Nearby Shop';
+      if (status === 'ACCEPTED_PREPARING') return '🔥 Accepted & Preparing';
+      if (status === 'CANCELLED') return '✕ Cancelled';
+      return status;
+    }
+
+    // =========================================================================
+    // 9. SHOP TERMINAL & LIVE STOCK CONTROL
+    // =========================================================================
+    function populateShopTerminalSelect() {
+      const sel = document.getElementById('shopTerminalSelect');
+      sel.innerHTML = stalls.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+    }
+
+    function changeActiveShopTerminal(stallId) {
+      activeShopTerminalId = stallId;
+      const stall = stalls.find(s => s.id === stallId);
+      document.getElementById('shopTerminalTitle').textContent = stall.name;
+      renderOrdersUI();
+      renderShopStockManager();
+    }
+
+    function renderShopStockManager() {
+      const items = menuItems.filter(m => m.stall_id === activeShopTerminalId);
+      const container = document.getElementById('shopStockManager');
+      container.innerHTML = items.map(item => `
+        <div class="py-2.5 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-extrabold text-slate-900">${item.name}</p>
+            <p class="text-[11px] text-slate-500">Sell: ₹${item.price} • Cost: ₹${item.cost_price} • Stock: ${item.stock_qty}</p>
+          </div>
+          <button onclick="toggleItemStock('${item.id}')"
+            class="px-3 py-1 rounded-lg text-xs font-bold ${item.in_stock ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+            ${item.in_stock ? 'In Stock (Tap to Pause)' : 'Sold Out (Tap to Restock)'}
+          </button>
+        </div>
+      `).join('');
+    }
+
+    async function toggleItemStock(itemId) {
+      const item = menuItems.find(m => m.id === itemId);
+      if (!item) return;
+      item.in_stock = !item.in_stock;
+
+      if (sb) {
+        await sb.from('menu_items').update({ in_stock: item.in_stock }).eq('id', itemId);
+      } else {
+        localStorage.setItem('cp_menu', JSON.stringify(menuItems));
+      }
+      renderShopStockManager();
+      renderMenu();
+      showToast(`${item.name} marked ${item.in_stock ? 'In Stock' : 'Sold Out'}`);
+    }
+
+    // =========================================================================
+    // 10. NAVIGATION & PWA SERVICE WORKER
+    // =========================================================================
+    function switchRole(role) {
+      const cView = document.getElementById('customerView');
+      const sView = document.getElementById('shopView');
+      const cBtn = document.getElementById('btnRoleCustomer');
+      const sBtn = document.getElementById('btnRoleShop');
+
+      if (role === 'customer') {
+        cView.classList.remove('hidden');
+        sView.classList.add('hidden');
+        cBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-bold transition bg-white text-amber-800 shadow-sm';
+        sBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 flex items-center gap-1';
+        setTimeout(() => map && map.invalidateSize(), 100);
+      } else {
+        cView.classList.add('hidden');
+        sView.classList.remove('hidden');
+        document.getElementById('floatingCartBar').classList.add('hidden');
+        sBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-bold transition bg-white text-emerald-800 shadow-sm flex items-center gap-1';
+        cBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-bold transition text-slate-600';
+        renderOrdersUI();
+        renderShopStockManager();
+      }
+    }
+
+    function setCustomerTab(tab) {
+      ['sectionExplore', 'sectionOrders', 'sectionSubs'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['tabExplore', 'tabOrders', 'tabSubs'].forEach(id => {
+        document.getElementById(id).className = 'c-tab px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 flex items-center gap-1.5 shrink-0';
+      });
+
+      if (tab === 'explore') {
+        document.getElementById('sectionExplore').classList.remove('hidden');
+        document.getElementById('tabExplore').className = 'c-tab px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-700 text-white flex items-center gap-1.5 shrink-0';
+        setTimeout(() => map && map.invalidateSize(), 100);
+      } else if (tab === 'orders') {
+        document.getElementById('sectionOrders').classList.remove('hidden');
+        document.getElementById('tabOrders').className = 'c-tab px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-700 text-white flex items-center gap-1.5 shrink-0';
+      } else {
+        document.getElementById('sectionSubs').classList.remove('hidden');
+        document.getElementById('tabSubs').className = 'c-tab px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-700 text-white flex items-center gap-1.5 shrink-0';
+      }
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 3200);
+    }
+
+    // PWA Service Worker & Install Prompt
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('installBanner').classList.remove('hidden');
+    });
+
+    document.getElementById('btnInstallPWA').addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      document.getElementById('installBanner').classList.add('hidden');
+    });
+
+    function registerServiceWorker() {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
