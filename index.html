@@ -484,9 +484,7 @@
     // =========================================================================
     function initMap() {
       map = L.map('map', { zoomControl: false }).setView([13.0012, 80.2445], 13);
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO'
-      }).addTo(map);
+     L.tileLayer('[https://tile.openstreetmap.org/](https://tile.openstreetmap.org/){z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
       markersLayer = L.layerGroup().addTo(map);
     }
 
